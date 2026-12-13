@@ -1,3 +1,16 @@
+#set page(columns: 2)
+#set heading(numbering: "1.")
+
+#place(
+  top + center,
+  scope: "parent",
+  float: true,
+  [
+    #title[A deep learning based basecaller for nanopore sequencing data]
+    #align(center)[ Fabrizio Guidotti (#link("mailto:fabrizio.guidotti4@studio.unibo.it"))]
+  ],
+)
+
 
 = Introduction
 Third generation sequencing (TGS) has been the cornerstone of a revolution in genomics. When compared with Next Generation Sequencing (NGS), the set of techonlogies which predates it, it has many advantages. Among these, of particular note, read lengths a order of magnitude longer and the possibility of directly detecting epigenetic modifiations on natrive DNA @third_gen_seq. TGS technologies can be divided into three major categories @third_gen_seq2:
@@ -39,6 +52,7 @@ The distribution of sequence lengths in the whole dataset is shown in figure @re
 )<ref_lengths>
 
 Nucleotide composition of the reference sequences is shown in figure @composition.
+
 #figure(
   image(".images/nucleotide_composition.svg", width: 100%),
   caption: [
@@ -47,10 +61,14 @@ Nucleotide composition of the reference sequences is shown in figure @compositio
 )<composition>
 
 = Model Structure
+The general model architecture comprises three sequential one-dimensional convolutional layers, with progressively increasing numbers of output channels. Each convolutional layer is followed by a Batch Normalization layer and a SiLU (swish) activation function (the same used in Bonito).
 
+The resulting features are pased to a bidirectional (see @hyperparameter) Long Short-Term Memory (LSTM) network, consisting of either one or two stacked layers depending on the architecture (for more information, see @hyperparameter.
+
+Output from the network is then fed into a fully connected linear layer which produces five logits (blank, A, C, G and T) for each timestep.
 
 == CTC Loss
-As the loss function, we used `pytorch`'s `CTCLoss`. This loss function wllows training a sequence-to-sequence model without knowing the exact alignment between the input signal and the target sequence. This is a necessary feature to us since we only have access to the raw sequence data for each chunk, without information about the correspondance between signal sample and individual nucleotides is unknown.
+As the loss function, we used `pytorch`'s `CTCLoss`. This loss function wllows training a sequence-to-sequence model without knowing the exact alignment between the input signal and the target sequence. This is a necessary feature to us since we only have access to the raw sequence data for each chunk, with no information about the correspondance between signal sample and individual nucleotides.
 
 #figure(
   image(".images/current.svg", width: 100%),
@@ -60,43 +78,63 @@ As the loss function, we used `pytorch`'s `CTCLoss`. This loss function wllows t
 )
 
 = Hyperparameter Tuning
+<hyperparameter>
+
 We ran 2 sets of tests to select:
-- A model size. Different models structures are reported in figure x and run results are reported in @model_size_selection.
+- A model size. Different models structures are reported in @model_structures and run results are reported in @model_size_selection.
 - The value of Learning Rate (lr). Results are reported in @lr_selection.
 
 The metric used for comparison was the average Character Error Rate (CER) computed on the sequences from the validation set.
-Due to complexity constraints and long training times, all tests were ran for a maximum of 100 epochs (with early stopping and a patience of $10$) on a dataset size of $10000$, with a train, validation and test split of 80%, 5% and 15%. Entries for this dataset were randomly sampled from the whole $1$ million entry dataset.
+Due to complexity constraints and long training times, all tests were ran for a maximum of 100 epochs (with early stopping and a patience of $10$) on a dataset size of $10000$, with a train, validation and test split of 80%, 5% and 15% respectively. Entries for this dataset were randomly sampled from the whole $1$ million entry dataset.
 
-#figure(table(
-  columns: (1fr, 1fr, 1fr, 1fr),
-  align: (left, center, center, center),
-  inset: 8pt,
-  table.header([*Model*], [*Validation CER*], [*Training time*], [*Early stopping epoch*]),
-  [Small], [0.2083], [00:31:20], [—],
-  [*Medium*], [0.1634], [01:51:39], [60],
-  [Large], [0.1719], [01:42:08], [55],
-),
-caption: [
-  Results of Model selection runs. Medium achieved the smallest CER
-])<model_size_selection>
+#place(
+  top + center,
+  scope: "parent",
+  float: true,
+  [#figure(
+    table(
+      columns: (1fr, 1fr, 1fr, 1fr, 1fr),
+      align: center,
+      inset: 8pt,
+      table.header([*Model*], [*CNN channels*], [*CNN kernels*], [*LSTM hidden size*], [*LSTM layers*]),
+      [Small], [(16, 32, 64)], [(15, 15, 15)], [128], [1],
+      [Medium], [(32, 64, 128)], [(15, 15, 15)], [256], [2],
+      [Large], [(32, 64, 128)], [(15, 21, 31)], [256], [2],
+    ),
+    caption: [
+      Model structures used for model size selection runs
+    ],
+    )<model_structures>],
+)
 
-#figure(table(
-  columns: (1fr, 1fr, 1fr, 1fr),
-  align: (center, center, center, center),
-  inset: 8pt,
-  table.header(
-    [*Learning rate*],
-    [*Validation CER*],
-    [*Training time*],
-    [*Early stopping epoch*],
+#figure(
+  table(
+    columns: (1fr, 1fr, 1fr, 1fr),
+    align: (left, center, center, center),
+    inset: 8pt,
+    table.header([*Model*], [*Validation CER*], [*Training time*], [*Early stopping epoch*]),
+    [Small], [0.2083], [00:31:20], [—],
+    [*Medium*], [0.1634], [01:51:39], [60],
+    [Large], [0.1719], [01:42:08], [55],
   ),
-  [*0.001*], [0.1600], [01:15:33], [41],
-  [0.0005], [0.1603], [01:48:30], [59],
-  [0.0001], [0.2121], [03:04:52], [—],
-),
-caption: [
-  Results of Learning Rate selection runs. 0.001 achieved the smallest CER
-]
+  caption: [
+    Results of Model selection runs. Medium achieved the smallest CER
+  ],
+)<model_size_selection>
+
+#figure(
+  table(
+    columns: (1fr, 1fr, 1fr, 1fr),
+    align: (center, center, center, center),
+    inset: 8pt,
+    table.header([*Learning rate*], [*Validation CER*], [*Training time*], [*Early stopping epoch*]),
+    [*0.001*], [0.1600], [01:15:33], [41],
+    [0.0005], [0.1603], [01:48:30], [59],
+    [0.0001], [0.2121], [03:04:52], [—],
+  ),
+  caption: [
+    Results of Learning Rate selection runs. 0.001 achieved the smallest CER
+  ],
 )<lr_selection>
 
 

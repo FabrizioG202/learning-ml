@@ -127,7 +127,7 @@ class BasecallerHarness:
             self.model.train()
             total_loss = 0
 
-            for x, y, target_lengths in self.train_loader:
+            for x, y, target_lengths in tqdm(self.train_loader, position=1):
                 self.optimizer.zero_grad()
 
                 x = x.to("cuda")
@@ -403,13 +403,13 @@ harness = BasecallerHarness(
         first_cnn_layer=nn.LazyConv1d(
             out_channels=32,
             kernel_size=15,
-            stride=1,
+            stride=2,
             padding=15 // 2,
         ),
         second_cnn_layer=nn.LazyConv1d(
             out_channels=64,
             kernel_size=15,
-            stride=1,
+            stride=2,
             padding=15 // 2,
         ),
         third_cnn_layer=nn.LazyConv1d(
@@ -431,6 +431,6 @@ harness = BasecallerHarness(
     lr=0.001,
 )
 
+# %%
 losses = harness.train(epochs=1000)
 
-# %%
