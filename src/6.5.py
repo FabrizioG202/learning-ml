@@ -3,7 +3,7 @@ import dataclasses
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Literal
+from typing import Callable, Literal
 
 import numpy as np
 import pandas as pd
@@ -29,7 +29,6 @@ type DataPoint = tuple[
     torch.Tensor,  # target lengths
 ]
 
-
 # %%
 DATA_PATH = bonito_download.download_file(
     Path("../.data"),
@@ -42,8 +41,8 @@ class BasecallerHarness:
     train_loader: torch.utils.data.DataLoader
     val_loader: torch.utils.data.DataLoader
     test_loader: torch.utils.data.DataLoader
-
     model: torch.nn.Module
+    create_model: Callable[[], nn.Module]
     criterion: torch.nn.Module
     early_stopping: EarlyStopping
 
@@ -52,15 +51,16 @@ class BasecallerHarness:
         *,
         split_ratios: list[float],
         dataset_size: int,
-        model: nn.Module,
+        create_model: Callable[[], nn.Module],
         batch_size: int,
         checkpoint_save_path: str,
         dataset_sample_seed: int | None = None,
         lr: float = 0.0005,
     ):
-        self.model = model
+        self.create_model = create_model
+        self.model = create_model()
         self.criterion = nn.CTCLoss(blank=0)
-        self.optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+        self.optimizer = torch.optim.Adam(self.model.parameters(), lr=lr)
         self.early_stopping = EarlyStopping(
             patience=10,
             path=checkpoint_save_path,
@@ -92,6 +92,23 @@ class BasecallerHarness:
                 ),
                 [True, False, False],
             )
+        )
+
+    def restore_model_from_checkpoint(self) -> None:
+        """
+        Restores the model from the checkpoint if it exists.
+        """
+        if (
+            self.early_stopping.path is not None
+            and Path(self.early_stopping.path).exists()
+        ):
+            # Recreate the model and load the state dict from the checkpoint.
+            self.model = self.create_model()
+            self.model.load_state_dict(torch.load(self.early_stopping.path))
+            return
+
+        raise FileNotFoundError(
+            f"Checkpoint file {self.early_stopping.path} does not exist."
         )
 
     def all_data_points(self) -> Iterator[DataPoint]:
@@ -152,13 +169,14 @@ class BasecallerHarness:
                 loss.backward()
 
                 # gradient clipping
-                # torch.nn.utils.clip_grad_norm_(self.model.parameters(), 1.0, error_if_nonfinite=True)
+                # check there are not parameters with infinite or NaN values
                 for name, param in self.model.named_parameters():
                     if param.grad is not None and not torch.isfinite(param.grad).all():
                         raise RuntimeError(
                             f"Non-finite gradient in {name}, loss = {loss.item():.4f}"
                         )
 
+                # Actually Clip the Gradients.
                 torch.nn.utils.clip_grad_norm_(
                     self.model.parameters(), 1.0, error_if_nonfinite=True
                 )
@@ -396,10 +414,9 @@ torch.cuda.manual_seed_all(42)
 
 # %%
 
-harness = BasecallerHarness(
-    # the selected best model was "medium"
-    # (see 6 for the code used to select the best model)
-    model=BasecallerModel(
+
+def create_model():
+    return BasecallerModel(
         first_cnn_layer=nn.LazyConv1d(
             out_channels=32,
             kernel_size=15,
@@ -420,17 +437,31 @@ harness = BasecallerHarness(
         ),
         lstm_hidden_size=256,
         lstm_num_layers=2,
-    ).to("cuda"),
+    ).to("cuda")
+
+
+harness = BasecallerHarness(
+    # the selected best model was "medium"
+    # (see 6 for the code used to select the best model)
+    create_model=create_model,
     split_ratios=[0.8, 0.05, 0.15],
-    dataset_size=250_000,
-    batch_size=64,
+    dataset_size=10_000,
+    batch_size=32,
     checkpoint_save_path="../.models/6.5.pt",
     dataset_sample_seed=0,
-    # the learning rate was selected based on the best model found in 6
-    # (see 6 for the code used to select the best learning rate)
+    # the learning rate was selected based on the best model found in 6.py
+    # (see 6.py for the code used to select the best learning rate)
     lr=0.001,
 )
 
 # %%
-losses = harness.train(epochs=1000)
+losses = harness.train(epochs=1)
 
+# %%
+print(harness.compute_val_cer())
+
+# %%
+# reload the model from the saved
+harness.restore_model_from_checkpoint()
+
+print(harness.compute_val_cer())
