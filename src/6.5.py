@@ -445,7 +445,7 @@ harness = BasecallerHarness(
     # (see 6 for the code used to select the best model)
     create_model=create_model,
     split_ratios=[0.8, 0.05, 0.15],
-    dataset_size=10_000,
+    dataset_size=100_000,
     batch_size=32,
     checkpoint_save_path="../.models/6.5.pt",
     dataset_sample_seed=0,
@@ -455,7 +455,7 @@ harness = BasecallerHarness(
 )
 
 # %%
-losses = harness.train(epochs=1)
+losses = harness.train(epochs=1000)
 
 # %%
 print(harness.compute_val_cer())
