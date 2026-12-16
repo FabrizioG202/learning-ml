@@ -1,24 +1,18 @@
 # %%
 import dataclasses
-from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Literal
 
 import numpy as np
-import pandas as pd
-import plotly.express as px
-import plotly.io as pio
 import torch
 from rapidfuzz.distance import Levenshtein
 from torch import nn
-from torch.nn import LazyConv1d
 from torch.utils.data import Subset, random_split
 from tqdm import tqdm
 
 from common.chunk_dataset import ChunkDataset
 from common.losses import Losses
-from vendor import bonito_download
 from vendor.early_stopping import EarlyStopping
 
 type ChunkDataPoint = tuple[
@@ -28,33 +22,32 @@ type ChunkDataPoint = tuple[
 ]
 
 
-
 @dataclasses.dataclass
 class ChunkHarness:
     train_loader: torch.utils.data.DataLoader
     val_loader: torch.utils.data.DataLoader
     test_loader: torch.utils.data.DataLoader
     model: torch.nn.Module
-    create_model: Callable[[], nn.Module]
+    create_model_fn: Callable[[], nn.Module]
     criterion: torch.nn.Module
     early_stopping: EarlyStopping
     optimizer: torch.optim.Optimizer
 
     @staticmethod
-    def create_chunk(
+    def create(
         *,
         split_ratios: list[float],
         dataset_size: int,
-        create_model: Callable[[], nn.Module],
+        create_model_fn: Callable[[], nn.Module],
         batch_size: int,
-        checkpoint_save_path: str,
+        checkpoint_save_path: Path,
         dataset_sample_seed: int | None = None,
         lr: float = 0.0005,
         chunks_path: Path,
-    ):
+    ) ->"ChunkHarness":
         # create the model. NB: We create it here
         # so that we can pass it to the optimizer.
-        model = create_model()
+        model = create_model_fn()
 
         # create the criterion and optimizer
         criterion = nn.CTCLoss(blank=0)
@@ -105,7 +98,7 @@ class ChunkHarness:
             val_loader=val_loader,
             test_loader=test_loader,
             model=model,
-            create_model=create_model,
+            create_model_fn=create_model_fn,
             criterion=criterion,
             early_stopping=early_stopping,
             optimizer=optimizer
@@ -359,7 +352,7 @@ class ChunkHarness:
             and Path(self.early_stopping.path).exists() # the file exists
         ):
             # Recreate the model and load the state dict from the checkpoint.
-            self.model = self.create_model()
+            self.model = self.create_model_fn()
             self.model.load_state_dict(torch.load(self.early_stopping.path))
             return
 
